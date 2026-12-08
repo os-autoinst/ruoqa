@@ -206,7 +206,9 @@ HTTP/2 is enabled explicitly. Over TLS the client offers ALPN `h2` and
 `http/1.1` and uses whichever the server picks, so an HTTP/2 reverse proxy in
 front of openQA is used automatically and an HTTP/1.1-only server still works.
 Plaintext `http` stays HTTP/1.1; to speak cleartext HTTP/2 (h2c) inject a
-client built with `.http2_prior_knowledge()`.
+client built with `.http2_prior_knowledge()`. reqwest replays a request whose
+HTTP/2 stream the server refused (`REFUSED_STREAM`, or `GOAWAY` with
+`NO_ERROR`) at most twice, immediately, so the signature is still fresh.
 
 ## Bring your own `reqwest::Client`
 
@@ -222,7 +224,6 @@ use ruoqa::ClientBuilder;
 # async fn run() -> ruoqa::Result<()> {
 let http_client = reqwest::Client::builder()
     .redirect(reqwest::redirect::Policy::none())
-    .retry(reqwest::retry::never())
     .build()
     .expect("reqwest::Client should build");
 
@@ -235,13 +236,16 @@ let client = ClientBuilder::new()
 # }
 ```
 
-The injected client **must** disable reqwest's own redirects and retries:
+The injected client **must** disable reqwest's own redirects and must not
+retry anything beyond refused HTTP/2 streams:
 
 - `redirect::Policy::none()` — `ruoqa` follows redirects itself and refuses
   cross-origin hops; reqwest does **not** strip custom `X-API-*` headers on a
   cross-origin redirect, so leaving reqwest's redirect policy on would leak
   credentials off-origin.
-- `retry::never()` — `ruoqa` re-signs every attempt; a reqwest-level retry
+- `.retry()` — leave it unset (reqwest's default replays only refused HTTP/2
+  streams) or use `retry::never()`; never a policy that retries statuses or
+  other errors. `ruoqa` re-signs every attempt, and a reqwest-level retry
   replays a stale signature (the server's tolerance is 300 s) and can
   duplicate non-idempotent writes.
 
