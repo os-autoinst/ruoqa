@@ -58,3 +58,39 @@ async fn injected_client_still_gets_ruoqa_headers() {
         headers.get("user-agent")
     );
 }
+
+#[tokio::test]
+async fn injected_h2_prior_knowledge_client_round_trips() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/jobs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"ok": true})))
+        .mount(&mock_server)
+        .await;
+
+    let http_client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .http2_prior_knowledge()
+        .build()
+        .unwrap();
+
+    let client = ClientBuilder::new()
+        .server(mock_server.uri())
+        .api_key(ApiKey::new("KEY"))
+        .api_secret(ApiSecret::new("SECRET"))
+        .http_client(http_client)
+        .config_paths(vec![])
+        .build()
+        .unwrap();
+
+    let resp = client
+        .send_raw(Method::GET, "/api/v1/jobs", None)
+        .await
+        .expect("h2c prior knowledge should reach the mock server");
+    assert_eq!(resp.version(), reqwest::Version::HTTP_2);
+
+    let received = mock_server.received_requests().await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].headers.get("x-api-key").unwrap(), "KEY");
+    assert!(received[0].headers.contains_key("x-api-hash"));
+}
