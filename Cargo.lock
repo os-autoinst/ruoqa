@@ -1468,6 +1468,7 @@ version = "0.4.0"
 dependencies = [
  "bytes",
  "flate2",
+ "h2",
  "hmac",
  "http",
  "httpdate",

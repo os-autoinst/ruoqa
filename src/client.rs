@@ -219,9 +219,13 @@ impl ClientBuilder {
     ///   refuses cross-origin hops; reqwest does **not** strip custom
     ///   `X-API-*` headers on a cross-origin redirect, so leaving reqwest's
     ///   redirect policy on would leak credentials off-origin.
-    /// - `retry::never()` — `ruoqa` re-signs every attempt; a reqwest-level
-    ///   retry replays a stale signature (the server's tolerance is 300 s)
-    ///   and can duplicate non-idempotent writes.
+    /// - no `retry()` policy beyond reqwest's default, or `retry::never()` —
+    ///   `ruoqa` re-signs every attempt, so a policy that retries statuses or
+    ///   other transport errors would replay a stale signature (the server's
+    ///   tolerance is 300 s) and can duplicate non-idempotent writes.
+    ///   reqwest's default replays only HTTP/2 streams the server refused
+    ///   (`REFUSED_STREAM`, `GOAWAY(NO_ERROR)`), which it never processed,
+    ///   immediately and so with a fresh signature.
     ///
     /// Mutually exclusive with [`ClientBuilder::tls`] and
     /// [`ClientBuilder::timeouts`]: the injected client owns its own TLS and
@@ -251,11 +255,13 @@ impl ClientBuilder {
     /// takes the one from [`ClientBuilder::http_client`]), and returns a
     /// ready-to-use [`Client`].
     ///
-    /// Automatic redirects and retries are disabled on a
-    /// `reqwest::Client` built here (`redirect::Policy::none()`,
-    /// `reqwest::retry::never()`): [`Client`] implements both itself, since
-    /// they must re-sign every attempt. An injected `http_client` must
-    /// configure the same, per its docs.
+    /// Automatic redirects are disabled on a `reqwest::Client` built here
+    /// (`redirect::Policy::none()`): [`Client`] follows them itself and
+    /// retries transient failures itself, since both must re-sign every
+    /// attempt. reqwest's default retry stays on, but it only replays an
+    /// HTTP/2 stream the server refused before processing it (at most twice,
+    /// immediately), which is safe for any method. An injected `http_client`
+    /// must follow the same rules, per its docs.
     ///
     /// # Errors
     ///
@@ -350,7 +356,6 @@ impl ClientBuilder {
             let timeouts = self.timeouts.unwrap_or_default();
             let mut builder = reqwest::ClientBuilder::new()
                 .redirect(reqwest::redirect::Policy::none())
-                .retry(reqwest::retry::never())
                 .connect_timeout(timeouts.connect)
                 .read_timeout(timeouts.read)
                 .timeout(timeouts.total)

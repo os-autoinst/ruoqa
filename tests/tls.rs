@@ -3,13 +3,18 @@
 //! Exercises `TlsMode` end-to-end against a real TLS listener (phase-5 step
 //! 12): a local server presents a self-signed leaf certificate for
 //! `127.0.0.1`, chained to a locally generated CA, and each `TlsMode`
-//! variant is checked for the accept/reject behaviour it promises.
+//! variant is checked for the accept/reject behaviour it promises. The same
+//! listener setup also pins HTTP/2: ALPN negotiation, the HTTP/1.1 fallback,
+//! and the replay of refused streams.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bytes::Bytes;
+use h2::Reason;
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
-use reqwest::Method;
+use reqwest::{Method, Version};
 use ruoqa::tls::TlsMode;
 use ruoqa::{ClientBuilder, Error};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -75,6 +80,63 @@ async fn spawn_tls_server(cert: CertificateDer<'static>, key: KeyPair) -> Socket
     });
 
     addr
+}
+
+/// Starts an HTTP/2-only TLS listener (ALPN `h2`) and returns its address and
+/// a counter of every stream it accepted. The first `refuse_first` streams are
+/// reset with `REFUSED_STREAM`; the rest get `200 application/json {}`.
+async fn spawn_h2_tls_server(
+    cert: CertificateDer<'static>,
+    key: KeyPair,
+    refuse_first: usize,
+) -> (SocketAddr, Arc<AtomicUsize>) {
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
+    let mut config = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key_der)
+        .unwrap();
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let acceptor = TlsAcceptor::from(Arc::new(config));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let streams = Arc::new(AtomicUsize::new(0));
+
+    let counter = Arc::clone(&streams);
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            let acceptor = acceptor.clone();
+            let counter = Arc::clone(&counter);
+            tokio::spawn(async move {
+                let Ok(tls) = acceptor.accept(stream).await else {
+                    return;
+                };
+                let Ok(mut conn) = h2::server::handshake(tls).await else {
+                    return;
+                };
+                while let Some(Ok((_request, mut respond))) = conn.accept().await {
+                    if counter.fetch_add(1, Ordering::SeqCst) < refuse_first {
+                        respond.send_reset(Reason::REFUSED_STREAM);
+                        continue;
+                    }
+                    let response = http::Response::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(())
+                        .unwrap();
+                    let Ok(mut body) = respond.send_response(response, false) else {
+                        continue;
+                    };
+                    let _ = body.send_data(Bytes::from_static(b"{}"), true);
+                }
+            });
+        }
+    });
+
+    (addr, streams)
 }
 
 /// A client pointed at `addr` with a low retry budget, so a rejected TLS
@@ -151,4 +213,66 @@ async fn danger_accept_invalid_certs_accepts_the_self_signed_cert() {
     let client = client_for(addr, TlsMode::danger_accept_invalid_certs());
     let value = client.request(Method::GET, "/", None).await.unwrap();
     assert_eq!(value, serde_json::json!({}));
+}
+
+fn custom_ca(ca: &CertifiedIssuer<'static, KeyPair>) -> TlsMode {
+    TlsMode::CustomCa {
+        certs: vec![reqwest::tls::Certificate::from_der(ca.der()).unwrap()],
+        replace_roots: false,
+    }
+}
+
+#[tokio::test]
+async fn negotiates_http2_via_alpn() {
+    let ca = make_ca();
+    let (leaf, key) = make_leaf(&ca);
+    let (addr, _) = spawn_h2_tls_server(leaf, key, 0).await;
+
+    let client = client_for(addr, custom_ca(&ca));
+    let resp = client.send_raw(Method::GET, "/", None).await.unwrap();
+    assert_eq!(resp.version(), Version::HTTP_2);
+
+    let value = client.request(Method::GET, "/", None).await.unwrap();
+    assert_eq!(value, serde_json::json!({}));
+}
+
+#[tokio::test]
+async fn falls_back_to_http1_without_alpn() {
+    let ca = make_ca();
+    let (leaf, key) = make_leaf(&ca);
+    let addr = spawn_tls_server(leaf, key).await;
+
+    let client = client_for(addr, custom_ca(&ca));
+    let resp = client.send_raw(Method::GET, "/", None).await.unwrap();
+    assert_eq!(resp.version(), Version::HTTP_11);
+}
+
+#[tokio::test]
+async fn refused_stream_post_is_retried() {
+    let ca = make_ca();
+    let (leaf, key) = make_leaf(&ca);
+    let (addr, streams) = spawn_h2_tls_server(leaf, key, 1).await;
+
+    let client = client_for(addr, custom_ca(&ca));
+    let value = client
+        .request_form(Method::POST, "/api/v1/isos", &[("DISTRI", "opensuse")])
+        .await
+        .unwrap();
+    assert_eq!(value, serde_json::json!({}));
+    assert_eq!(streams.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn persistently_refused_stream_gives_up() {
+    let ca = make_ca();
+    let (leaf, key) = make_leaf(&ca);
+    let (addr, streams) = spawn_h2_tls_server(leaf, key, usize::MAX).await;
+
+    let client = client_for(addr, custom_ca(&ca));
+    let err = client
+        .request_form(Method::POST, "/api/v1/isos", &[("DISTRI", "opensuse")])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Connection { .. }), "got {err:?}");
+    assert_eq!(streams.load(Ordering::SeqCst), 3);
 }
