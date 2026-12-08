@@ -172,6 +172,42 @@ mode.
 A warning is also logged via `tracing::warn!` if credentials would be sent
 over plaintext `http` to a non-loopback host.
 
+## Compression and HTTP/2
+
+Responses are decompressed transparently. `ruoqa` advertises, and decodes,
+whichever codecs are enabled through cargo features:
+
+| Feature | Codec | Default |
+|---|---|---|
+| `gzip` | `gzip` | yes |
+| `brotli` | `br` | no |
+| `zstd` | `zstd` (builds `libzstd` from C) | no |
+| `deflate` | `deflate` | no |
+
+openQA's public instances currently encode `gzip` only, and gzip shrinks a
+large listing such as `GET /api/v1/job_groups` by more than 90 %. The other
+codecs are opt-in because cargo features unify: enabling one here turns it on
+for every `reqwest` client in the dependency graph.
+
+- [`ClientBuilder::max_response_bytes`] counts **decoded** bytes, so a
+  decompression bomb is still bounded. A body that fails to decode is an
+  [`Error::Connection`].
+- [`Client::send_raw`] and [`Client::execute`] return decoded bodies too, with
+  `Content-Encoding` and `Content-Length` removed.
+- A request carrying a `Range` header and no `Accept-Encoding` is sent with
+  `Accept-Encoding: identity`, since a compressed partial body cannot be
+  decoded.
+- To download bytes exactly as served (a file the server labels
+  `Content-Encoding: gzip`, say), inject a `reqwest::Client` built with
+  `.no_gzip()` (and `.no_brotli()`, `.no_zstd()`, `.no_deflate()` for any
+  enabled codec).
+
+HTTP/2 is enabled explicitly. Over TLS the client offers ALPN `h2` and
+`http/1.1` and uses whichever the server picks, so an HTTP/2 reverse proxy in
+front of openQA is used automatically and an HTTP/1.1-only server still works.
+Plaintext `http` stays HTTP/1.1; to speak cleartext HTTP/2 (h2c) inject a
+client built with `.http2_prior_knowledge()`.
+
 ## Bring your own `reqwest::Client`
 
 [`ClientBuilder::http_client`] takes a pre-built `reqwest::Client` instead of
@@ -348,8 +384,8 @@ didn't commit it — see the [`Error::DeadlineExceeded`] bullet below.
   The request is still origin- and prefix-checked in `execute`, and still
   HMAC-signed — harmless on a job-token route, which ignores the extra
   headers.
-- Response bodies are capped (32 MiB by default, configurable via
-  [`ClientBuilder::max_response_bytes`]) unless read via
+- Response bodies are capped (32 MiB of decoded bytes by default,
+  configurable via [`ClientBuilder::max_response_bytes`]) unless read via
   [`Client::send_raw`].
 - **Signed requests send the query in openQA's canonical form** — the same
   form the server re-serializes into before verifying the HMAC — so a caller

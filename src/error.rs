@@ -25,7 +25,8 @@ pub enum Error {
         body: String,
     },
 
-    /// The request could not reach the server.
+    /// The request could not reach the server, or the response body could
+    /// not be read or decoded.
     #[error("failed to connect to {}", RedactedUrl(url))]
     Connection {
         /// The URL the connection attempt targeted.
