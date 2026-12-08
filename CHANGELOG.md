@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1](https://github.com/os-autoinst/ruoqa/compare/v0.4.0...v0.4.1) - 2026-12-08
+
+### Added
+
+- decode gzip responses, brotli/zstd/deflate opt-in
+
+### Fixed
+
+- *(client)* let reqwest replay refused HTTP/2 streams
+- *(deps)* bump serde_json to 1.0.157 for RustSec advisories
+
+### Other
+
+- *(deny)* allow BSD-2-Clause
+- pin h2c through an injected client
+- *(deps)* bump the cargo-minor-patch group with 2 updates
+- *(deps)* bump release-plz/action
+
 ## [0.4.0](https://github.com/os-autoinst/ruoqa/compare/v0.3.4...v0.4.0) - 2026-11-24
 
 ### Added
