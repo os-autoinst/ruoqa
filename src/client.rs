@@ -11,7 +11,8 @@ use std::time::Instant;
 
 use bytes::{Bytes, BytesMut};
 use reqwest::header::{
-    ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, USER_AGENT,
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue,
+    LOCATION, RANGE, USER_AGENT,
 };
 use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -182,7 +183,8 @@ impl ClientBuilder {
     }
 
     /// Overrides the maximum response body size accepted by
-    /// [`Client::request`]/[`Client::request_as`].
+    /// [`Client::request`]/[`Client::request_as`], counted in decoded bytes
+    /// once the body has been decompressed.
     #[must_use]
     pub fn max_response_bytes(mut self, max_response_bytes: usize) -> Self {
         self.max_response_bytes = max_response_bytes;
@@ -736,7 +738,9 @@ impl Client {
 
     /// Sends `method path` and returns the raw `reqwest::Response`, bypassing
     /// the response-size cap and body parsing entirely. Intended for large
-    /// asset downloads.
+    /// asset downloads. The body is already decompressed when a compression
+    /// feature is enabled; inject a `reqwest::Client` with `.no_gzip()` (and
+    /// the like) to receive the bytes as served.
     ///
     /// # Errors
     ///
@@ -1007,6 +1011,11 @@ impl Client {
             if !headers.contains_key(name) {
                 headers.insert(name.clone(), value.clone());
             }
+        }
+
+        // A compressed 206 fragment cannot be decoded.
+        if headers.contains_key(RANGE) && !headers.contains_key(ACCEPT_ENCODING) {
+            headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
         }
 
         let mut req = reqwest::Request::new(prepared.method.clone(), url);

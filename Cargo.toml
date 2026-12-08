@@ -14,11 +14,18 @@ categories = ["api-bindings", "web-programming::http-client"]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+default = ["gzip"]
+gzip = ["reqwest/gzip"]
+brotli = ["reqwest/brotli"]
+zstd = ["reqwest/zstd"]
+deflate = ["reqwest/deflate"]
+
 [dependencies]
 bytes = "1.12.1"
 hmac = "0.13.0"
 httpdate = "1.0.3"
-reqwest = "0.13.4"
+reqwest = { version = "0.13.4", features = ["http2"] }
 rust-ini = "0.21.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.0.0"
@@ -31,6 +38,7 @@ url = "2.5.8"
 zeroize = { version = "1.9.0", features = ["derive"] }
 
 [dev-dependencies]
+flate2 = "1.1.11"
 http = "1.5.0"
 rcgen = "0.14.8"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }
