@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2](https://github.com/os-autoinst/ruoqa/compare/v0.4.1...v0.4.2) - 2026-12-15
+
+### Other
+
+- *(deps)* bump serde-saphyr from 2.2.0 to 3.0.0
+
 ## [0.4.1](https://github.com/os-autoinst/ruoqa/compare/v0.4.0...v0.4.1) - 2026-12-08
 
 ### Added
