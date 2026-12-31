@@ -17,13 +17,14 @@ type HmacSha1 = Hmac<Sha1>;
 
 /// The string that gets signed: `path` plus `?query` in openQA's canonical
 /// query form (see [`canonical_query`]), omitted entirely when the query is
-/// empty. The path is passed through unchanged: the server's `REST` plugin
-/// re-parses and re-serializes the query before `_valid_hmac` hashes it
-/// (`Mojo::Parameters::to_string`), but never touches the path.
+/// empty. The path is passed through unchanged: the server verifies the HMAC
+/// against the request's path and its query re-serialized with
+/// `Mojo::Parameters::to_string`, never touching the path.
 ///
-/// openQA servers since `0c72ddd9f9` move a `format` query key to a trailing
-/// `_format` before they verify the HMAC, so a signed request carrying
-/// `format` fails; use `_format` instead.
+/// Keys are signed as sent, in order. Current openQA verifies the original
+/// query, before it remaps `format`. Some older releases remap a `format`
+/// key to a trailing `_format` first, so a signed request carrying `format`
+/// fails there; use `_format` to support them.
 #[must_use]
 pub fn signing_string(url: &Url) -> String {
     let mut out = url.path().to_owned();
@@ -234,6 +235,22 @@ mod tests {
     fn path_percent_7e_passes_through_unchanged() {
         let url = Url::parse("https://openqa.example/api/v1/%7Ename/jobs").unwrap();
         assert_eq!(signing_string(&url), "/api/v1/%7Ename/jobs");
+    }
+
+    /// `format` is not rewritten to `_format`, and repeated keys are neither
+    /// merged nor reordered.
+    #[test]
+    fn signing_string_keeps_query_keys_and_order() {
+        let signing = |query: &str| {
+            let url = format!("https://openqa.example/api/v1/jobs?{query}");
+            signing_string(&Url::parse(&url).unwrap())
+        };
+        let original = signing("state=running&format=json&state=done");
+        assert_eq!(
+            original,
+            "/api/v1/jobs?state=running&format=json&state=done"
+        );
+        assert_ne!(original, signing("state=running&state=done&_format=json"));
     }
 
     #[test]
