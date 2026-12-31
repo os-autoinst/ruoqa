@@ -40,6 +40,44 @@ bypass parsing and the response-size cap (e.g. for asset downloads),
 `serde_json::Value`, and [`Client::request_typed`] to get an [`ApiResponse`]
 back when a JSON string and a text body must be told apart.
 
+Parsed responses drop their headers. To read openQA's pagination links, use
+[`Client::request_with_metadata`], which returns the final status and headers
+along with the [`ApiResponse`]:
+
+```rust,no_run
+use ruoqa::{ApiResponse, ClientBuilder};
+
+# async fn run() -> ruoqa::Result<()> {
+let client = ClientBuilder::new()
+    .server("openqa.opensuse.org")
+    .build()?;
+
+let response = client
+    .request_with_metadata(
+        reqwest::Method::GET,
+        "/api/v1/jobs?limit=50&state=scheduled&state=running",
+        None,
+    )
+    .await?;
+if let ApiResponse::Json(jobs) = &response.body {
+    println!("{jobs}");
+}
+for link in response.headers.get_all(reqwest::header::LINK) {
+    if let Ok(link) = link.to_str() {
+        println!("{link}");
+    }
+}
+# Ok(())
+# }
+```
+
+`Link` is optional: openQA omits it for some queries (such as `latest`), and a
+missing `next` relation is no reason to guess an offset. Its URLs are absolute
+and come from the server, so check them before use; request paths here must be
+relative to the base URL. Failed requests return the same errors as other
+parsed calls, without headers, and the response-size cap applies. For an
+uncapped, unparsed response use [`Client::send_raw`].
+
 openQA's `isos` endpoint, the main way to schedule jobs, expects
 `application/x-www-form-urlencoded` rather than JSON — use
 [`Client::request_form`] for that:
@@ -421,6 +459,7 @@ GPL-3.0-or-later. See [COPYING](https://github.com/mimi1vx/ruoqa/blob/main/COPYI
 [`Client::request_as`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_as
 [`Client::request_form`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_form
 [`Client::request_typed`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_typed
+[`Client::request_with_metadata`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_with_metadata
 [`Client::execute`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.execute
 [`Error::DeadlineExceeded`]: https://docs.rs/ruoqa/latest/ruoqa/error/enum.Error.html#variant.DeadlineExceeded
 [`Error::Config`]: https://docs.rs/ruoqa/latest/ruoqa/error/enum.Error.html#variant.Config

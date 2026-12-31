@@ -498,6 +498,29 @@ impl ApiResponse {
     }
 }
 
+/// A parsed response together with its status and headers, as returned by
+/// [`Client::request_with_metadata`]. Its `Debug` output omits the headers,
+/// which may carry cookies or links that should not reach logs.
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ResponseWithMetadata {
+    /// The status of the final response, after any redirects.
+    pub status: StatusCode,
+    /// The headers of the final response, after any redirects.
+    pub headers: HeaderMap,
+    /// The classified response body.
+    pub body: ApiResponse,
+}
+
+impl fmt::Debug for ResponseWithMetadata {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResponseWithMetadata")
+            .field("status", &self.status)
+            .field("body", &self.body)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Client {
     /// The base URL this client was built with.
     #[must_use]
@@ -695,6 +718,29 @@ impl Client {
         let prepared = self.prepare(method, path, body)?;
         let mut resp = self.execute(&prepared, false).await?;
         self.handle_response(&prepared, &mut resp).await
+    }
+
+    /// Like [`Client::request_typed`], also returning the final status and
+    /// headers, e.g. to read openQA's pagination `Link` header. No link is
+    /// followed automatically.
+    ///
+    /// # Errors
+    ///
+    /// See [`Client::request_typed`]. A failed request returns no headers.
+    pub async fn request_with_metadata(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<ResponseWithMetadata> {
+        let prepared = self.prepare(method, path, body)?;
+        let mut resp = self.execute(&prepared, false).await?;
+        let body = self.handle_response(&prepared, &mut resp).await?;
+        Ok(ResponseWithMetadata {
+            status: resp.status(),
+            headers: std::mem::take(resp.headers_mut()),
+            body,
+        })
     }
 
     /// Like [`Client::request_typed`], sending `form` as an
