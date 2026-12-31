@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Job state/result constants mirroring openQA's [`OpenQA::Jobs::Constants`],
-//! pinned to revision `36fda30d5d65bbc159ca0ca6c361ce7a15333e26`. Kept in one
+//! pinned to revision `901f21e2074d5bcdbbd34afa8ad4512621231945`. Kept in one
 //! place so consumers don't each hardcode "these are the running states" on
 //! their own.
 //!
@@ -22,7 +22,7 @@
 //! `OpenQA::Jobs::Constants` counterpart — they come from openQA's Python
 //! client and are kept as-is.
 //!
-//! [`OpenQA::Jobs::Constants`]: https://github.com/os-autoinst/openQA/blob/36fda30d5d65bbc159ca0ca6c361ce7a15333e26/lib/OpenQA/Jobs/Constants.pm
+//! [`OpenQA::Jobs::Constants`]: https://github.com/os-autoinst/openQA/blob/901f21e2074d5bcdbbd34afa8ad4512621231945/lib/OpenQA/Jobs/Constants.pm
 
 use serde::{Deserialize, Serialize};
 
@@ -368,6 +368,21 @@ pub fn meta_result(result: &str) -> &'static str {
         | "user_restarted" => ABORTED,
         _ => "none",
     }
+}
+
+/// Largest job ID openQA accepts: `i64::MAX`.
+const MAX_JOB_ID: &str = "9223372036854775807";
+
+/// Returns whether `id` is a valid openQA job ID: ASCII digits only, naming a
+/// number from 1 to 9223372036854775807. Leading zeros are allowed.
+#[must_use]
+pub fn valid_job_id(id: &str) -> bool {
+    if !id.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let digits = id.trim_start_matches('0');
+    // Equal-length digit strings order the same way as their numbers.
+    !digits.is_empty() && (digits.len(), digits) <= (MAX_JOB_ID.len(), MAX_JOB_ID)
 }
 
 /// Returns whether `result` is one of [`OK_RESULTS`].
@@ -820,6 +835,33 @@ mod tests {
         let de: ModuleResult =
             serde_json::from_value(serde_json::json!("brand_new_module_result")).unwrap();
         assert_eq!(de, ModuleResult::Unknown);
+    }
+
+    #[test]
+    fn valid_job_id_accepts_the_openqa_range() {
+        for id in [
+            "1",
+            "00042",
+            "0009223372036854775807",
+            "9223372036854775807",
+        ] {
+            assert!(valid_job_id(id), "{id:?}");
+        }
+        for id in [
+            "",
+            "0",
+            "000",
+            "+1",
+            "-1",
+            " 1",
+            "1\n",
+            "١",
+            "1.0",
+            "9223372036854775808",
+            "10000000000000000000",
+        ] {
+            assert!(!valid_job_id(id), "{id:?}");
+        }
     }
 
     #[test]
