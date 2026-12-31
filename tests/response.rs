@@ -6,8 +6,8 @@
 //! routes via `ApiResponse`, the response-size cap, and a YAML alias bomb
 //! rejected by the parser's budget rather than exhausting memory.
 
-use reqwest::Method;
-use ruoqa::{ApiResponse, ClientBuilder, Error};
+use reqwest::{Method, StatusCode};
+use ruoqa::{ApiResponse, Client, ClientBuilder, Error};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -295,6 +295,135 @@ async fn malformed_json_still_errors() {
         .await
         .unwrap_err();
     assert!(matches!(err, Error::Parse(_)));
+}
+
+fn client_for(mock_server: &MockServer) -> Client {
+    ClientBuilder::new()
+        .server(mock_server.uri())
+        .config_paths(vec![])
+        .max_response_bytes(64)
+        .build()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn metadata_exposes_link_headers_without_following_them() {
+    let first = r#"<https://elsewhere.invalid/jobs?offset=1>; rel="next""#;
+    let prev = r#"<https://elsewhere.invalid/jobs?offset=0>; rel="prev""#;
+    let cases: [(&str, &[&str]); 4] = [
+        ("/first", &[first]),
+        ("/middle", &[first, prev]),
+        ("/final", &[prev]),
+        ("/latest", &[]),
+    ];
+    let mock_server = MockServer::start().await;
+    for (route, links) in cases {
+        let mut response =
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"jobs": []}));
+        for link in links {
+            response = response.append_header("link", *link);
+        }
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(response)
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+    }
+
+    let client = client_for(&mock_server);
+    for (route, links) in cases {
+        let response = client
+            .request_with_metadata(Method::GET, route, None)
+            .await
+            .unwrap();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.body,
+            ApiResponse::Json(serde_json::json!({"jobs": []}))
+        );
+        let got: Vec<_> = response.headers.get_all("link").iter().collect();
+        assert_eq!(got, links, "{route}");
+        assert!(!format!("{response:?}").contains("elsewhere.invalid"));
+    }
+    assert_eq!(mock_server.received_requests().await.unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn metadata_comes_from_the_final_response_after_a_redirect() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/old"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", "/new")
+                .insert_header("link", "</stale>; rel=\"next\""),
+        )
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/new"))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("link", "</fresh>; rel=\"next\"")
+                .set_body_raw("ok", "text/plain"),
+        )
+        .mount(&mock_server)
+        .await;
+
+    let response = client_for(&mock_server)
+        .request_with_metadata(Method::GET, "/old", None)
+        .await
+        .unwrap();
+    assert_eq!(response.status, StatusCode::CREATED);
+    assert_eq!(response.headers["link"], "</fresh>; rel=\"next\"");
+    assert_eq!(response.body, ApiResponse::Text("ok".to_owned()));
+}
+
+#[tokio::test]
+async fn metadata_request_keeps_the_body_checks() {
+    let mock_server = MockServer::start().await;
+    let routes = [
+        (
+            "/big",
+            ResponseTemplate::new(200).set_body_string("x".repeat(65)),
+        ),
+        (
+            "/broken",
+            ResponseTemplate::new(200).set_body_raw("{", "application/json"),
+        ),
+        ("/empty", ResponseTemplate::new(204)),
+        (
+            "/missing",
+            ResponseTemplate::new(404).set_body_string("x".repeat(9 * 1024)),
+        ),
+    ];
+    for (route, response) in routes {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(response)
+            .mount(&mock_server)
+            .await;
+    }
+
+    let client = client_for(&mock_server);
+    let get = |route| client.request_with_metadata(Method::GET, route, None);
+
+    assert!(matches!(
+        get("/big").await,
+        Err(Error::BodyTooLarge { limit: 64 })
+    ));
+    assert!(matches!(get("/broken").await, Err(Error::Parse(_))));
+    let empty = get("/empty").await.unwrap();
+    assert_eq!(empty.status, StatusCode::NO_CONTENT);
+    assert_eq!(empty.body, ApiResponse::Empty);
+    match get("/missing").await {
+        Err(Error::Request { status, body, .. }) => {
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(body.len(), 8 * 1024);
+        }
+        other => panic!("expected Error::Request, got {other:?}"),
+    }
 }
 
 #[tokio::test]
