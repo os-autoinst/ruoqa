@@ -1,56 +1,59 @@
 # AGENTS.md
 
-`ruoqa` — async openQA REST API client. Single-crate Rust library (no binary),
-edition 2024, MSRV **1.96**.
+`ruoqa`: async openQA REST API client. Single library crate, edition 2024,
+MSRV **1.96**.
 
-## Verification (match CI, in this order)
+## Verification
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets --locked -- -D warnings   # warnings ARE errors
+cargo clippy --all-targets --locked -- -D warnings   # pedantic is on, so it fails too
 cargo test --locked
-cargo check --locked --all-targets                   # MSRV: pin toolchain 1.96
-cargo deny check                                      # license allow-list gate
+cargo deny check                                     # licenses, advisories, bans, sources
+cargo semver-checks                                  # CI gate for public API changes
 ```
 
-- `[lints.clippy] pedantic = "warn"` in Cargo.toml, but CI runs clippy with
-  `-D warnings` — treat any pedantic lint as a hard failure.
-- `unsafe_code = "forbid"` (crate-wide `#![forbid(unsafe_code)]`) — never add unsafe.
-- `#![warn(missing_docs)]` — every public item needs a doc comment.
-- Every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
+- CI also runs `cargo check --locked --all-targets` on 1.96. Leave that to CI
+  if the toolchain is not installed locally.
+- CI lint uses floating stable, so a new clippy release can fail untouched code.
+- CI tests default features only (`gzip`). After changing compression code or
+  `tests/compression.rs`, also run `cargo test --locked --all-features`.
+- Single test: `cargo test --test retry -- some_test_name`. Tests need no
+  external services or network.
 
-## Run a single test
+## Code conventions
 
-```sh
-cargo test --test retry                    # one integration test file (tests/*.rs)
-cargo test --test retry -- some_test_name  # one test fn
-```
+- Source files start with `// SPDX-License-Identifier: GPL-3.0-or-later`.
+- Public items need docs (`missing_docs`); `unsafe` is forbidden.
+- In client tests, set `.config_paths(vec![])` so the developer's own
+  `client.conf` is not read.
+- `README.md` is the crate docs (`#![doc = include_str!]`): its Rust snippets
+  are doctests. Its `## Behaviour` and `## Defaults` sections are the public
+  contract; update them when behaviour changes.
 
-Integration tests live in `tests/` and use `wiremock` (HTTP mocking) and
-`rcgen`/`tokio-rustls` (TLS tests) — no external services or network required.
+## Wire compatibility
 
-## Repo-specific gotchas
+- `tests/vectors.json` pins the HMAC-SHA1 signing format. A failure in
+  `tests/auth_vectors.rs` means `src/auth.rs` regressed; do not edit vectors.
+- `src/consts.rs` mirrors Perl `OpenQA::Jobs::Constants` at the revision named
+  in its module doc. A failing group-matching test calls for a deliberate
+  upstream re-sync (moving the pin), not a test tweak.
+- Every retry and redirect hop is re-signed by `ruoqa`. Do not delegate
+  redirects or status retries to `reqwest`, and keep request bodies replayable
+  (`Bytes`, so no `reqwest::multipart`).
+- The worker protocol (artefact upload, job-token routes, WebSocket) is out of
+  scope by design.
 
-- **Auth golden vectors:** `tests/vectors.json` pins the openQA HMAC-SHA1
-  signing wire format. `tests/auth_vectors.rs` asserts byte-for-byte
-  reproduction of the signing. Do NOT edit the vectors to make a test pass — a
-  diff there means the signing logic (`src/auth.rs`) regressed against wire
-  compatibility.
-- **cargo-deny is license-only** (`deny.toml`): allow-list is permissive licenses
-  only; `ruoqa` itself is the sole GPL exception. A new dep with a copyleft/
-  GPL-incompatible license fails CI by design — don't add it to `exceptions`.
-- **README is the crate docs:** `src/lib.rs` uses `#![doc = include_str!("../README.md")]`.
-  Doc-test snippets in README.md run under `cargo test`; keep them compiling.
-- `src/consts.rs` mirrors `OpenQA::Jobs::Constants` at a pinned revision;
-  enums are `#[non_exhaustive]` with `#[serde(other)] Unknown` so unknown
-  server values never fail to deserialize. Its group-matching tests are wire
-  compatibility pins like `tests/vectors.json`: a diff there means a
-  deliberate upstream re-sync, not a test to "fix".
+## Dependencies and releases
 
-## Layout
+- `deny.toml` allows permissive licenses only. Do not add `exceptions` to get a
+  new dependency through.
+- release-plz runs on every push to `main`. **Never bump `version` by hand**:
+  it publishes to crates.io immediately, without a changelog entry. The release
+  PR owns `version` and `CHANGELOG.md`.
+- Use Conventional Commits; mark breaking changes with `!` (while `0.x`, that
+  bumps the minor).
+- Both `release.yml` and `release-plz.yml` are registered crates.io trusted
+  publishers; renaming or removing either breaks publishing.
 
-`src/`: `client.rs` (Client/ClientBuilder), `auth.rs` (HMAC-SHA1 signing),
-`config.rs` (`client.conf` discovery), `policy.rs` (retry/timeout), `tls.rs`,
-`secret.rs` (zeroized key/secret), `error.rs`, `consts.rs`.
-
-`plans/` holds design docs (background only, not build instructions).
+`plans/` is gitignored, local-only background material.
