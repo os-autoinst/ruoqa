@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2](https://github.com/os-autoinst/ruoqa/compare/v0.4.1...v0.4.2) - 2027-01-01
+
+### Added
+
+- *(client)* expose status and headers with parsed responses
+- *(consts)* add valid_job_id and resync openQA pin
+
+### Other
+
+- *(deps)* update dependencies
+- point repo links at os-autoinst and fix stale README
+- *(auth)* correct how openQA signs a format query key
+- *(deps)* bump the cargo-minor-patch group with 3 updates
+- *(deps)* bump the cargo-minor-patch group with 4 updates
+- *(deps)* bump serde-saphyr from 2.2.0 to 3.0.0
+
 ## [0.4.1](https://github.com/os-autoinst/ruoqa/compare/v0.4.0...v0.4.1) - 2026-12-08
 
 ### Added
