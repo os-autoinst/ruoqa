@@ -1,6 +1,6 @@
 # ruoqa
 
-<img src="https://raw.githubusercontent.com/mimi1vx/ruoqa/main/docs/assets/logo.svg"
+<img src="https://raw.githubusercontent.com/os-autoinst/ruoqa/main/docs/assets/logo.svg"
      align="right" width="130" alt="ruoqa logo">
 
 An async [openQA](https://open.qa/) REST API client, built on
@@ -113,7 +113,7 @@ tiers, in order:
 3. `/etc/openqa`, then `/usr/etc/openqa`
 
 **The first tier that has any file wins outright** — a user `client.conf`
-now replaces `/etc/openqa/client.conf` instead of merging with it, and later
+replaces `/etc/openqa/client.conf` instead of merging with it, and later
 tiers are not read at all. Within a tier, each directory contributes its
 `client.conf` (if present) followed by its `client.conf.d/*.conf` drop-ins,
 sorted by name, later files winning; a directory with only drop-ins does not
@@ -442,18 +442,18 @@ didn't commit it — see the [`Error::DeadlineExceeded`] bullet below.
 
 ## Versioning
 
-While `ruoqa` is at `0.1.x`, the **minor** version is the breaking bump:
-`0.1.x` → `0.2.0` for anything the [Cargo SemVer
+While `ruoqa` is at `0.x`, the **minor** version is the breaking bump:
+`0.x.y` → `0.(x+1).0` for anything the [Cargo SemVer
 reference](https://doc.rust-lang.org/cargo/reference/semver.html) calls a
 major change (removing a public item, adding a variant to a non-`#[non_exhaustive]`
-enum, adding a non-defaulted trait item, …). Patch releases (`0.1.x`) are
+enum, adding a non-defaulted trait item, …). Patch releases are
 additive/fixes only. `Error`, `JobState`, `JobResult`, and `ModuleResult` are
 marked `#[non_exhaustive]` so the server adding new states or job results
 doesn't force a breaking release.
 
 ## License
 
-GPL-3.0-or-later. See [COPYING](https://github.com/mimi1vx/ruoqa/blob/main/COPYING).
+GPL-3.0-or-later. See [COPYING](https://github.com/os-autoinst/ruoqa/blob/main/COPYING).
 
 [`Client::send_raw`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.send_raw
 [`Client::request_as`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_as
@@ -461,6 +461,9 @@ GPL-3.0-or-later. See [COPYING](https://github.com/mimi1vx/ruoqa/blob/main/COPYI
 [`Client::request_typed`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_typed
 [`Client::request_with_metadata`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.request_with_metadata
 [`Client::execute`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.Client.html#method.execute
+[`PreparedRequest`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.PreparedRequest.html
+[`Error::Connection`]: https://docs.rs/ruoqa/latest/ruoqa/error/enum.Error.html#variant.Connection
+[`ClientBuilder::username`]: https://docs.rs/ruoqa/latest/ruoqa/client/struct.ClientBuilder.html#method.username
 [`Error::DeadlineExceeded`]: https://docs.rs/ruoqa/latest/ruoqa/error/enum.Error.html#variant.DeadlineExceeded
 [`Error::Config`]: https://docs.rs/ruoqa/latest/ruoqa/error/enum.Error.html#variant.Config
 [`ApiResponse`]: https://docs.rs/ruoqa/latest/ruoqa/client/enum.ApiResponse.html
