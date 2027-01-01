@@ -3,11 +3,11 @@ name = "ruoqa"
 version = "0.4.1"
 edition = "2024"
 rust-version = "1.96"
-license = "GPL-3.0-or-later"
 description = "Async openQA REST API client"
-repository = "https://github.com/os-autoinst/ruoqa"
 readme = "README.md"
-keywords = ["openqa", "client", "api", "async", "hmac"]
+repository = "https://github.com/os-autoinst/ruoqa"
+license = "GPL-3.0-or-later"
+keywords = ["api", "async", "client", "hmac", "openqa"]
 categories = ["api-bindings", "web-programming::http-client"]
 
 [package.metadata.docs.rs]
@@ -16,39 +16,39 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = ["gzip"]
-gzip = ["reqwest/gzip"]
 brotli = ["reqwest/brotli"]
-zstd = ["reqwest/zstd"]
 deflate = ["reqwest/deflate"]
+gzip = ["reqwest/gzip"]
+zstd = ["reqwest/zstd"]
 
 [dependencies]
-bytes = "1.12.1"
+bytes = "1.12.2"
 hmac = "0.13.0"
-httpdate = "1.0.3"
-reqwest = { version = "0.13.4", features = ["http2"] }
+httpdate = "1.0.4"
+reqwest = { version = "0.13.6", features = ["http2"] }
 rust-ini = "0.21.3"
-serde = { version = "1.0.229", features = ["derive"] }
-serde-saphyr = "3.0.0"
-serde_json = "1.0.151"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+serde-saphyr = "3.2.0"
 sha1 = "0.11.0"
-thiserror = "2.0.19"
-tokio = { version = "1.53.1", features = ["time"] }
-tracing = "0.1.44"
-url = "2.5.8"
-zeroize = { version = "1.9.0", features = ["derive"] }
+thiserror = "2.0.30"
+tokio = { version = "1.55.1", features = ["time"] }
+tracing = "0.1.45"
+url = "2.5.9"
+zeroize = { version = "1.9.2", features = ["derive"] }
 
 [dev-dependencies]
-flate2 = "1.1.11"
-h2 = "0.4.20"
-http = "1.5.0"
-rcgen = "0.14.8"
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }
-tokio-rustls = "0.26.4"
+flate2 = "1.2.0"
+h2 = "0.4.21"
+http = "1.6.0"
+rcgen = "0.14.12"
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread"] }
+tokio-rustls = "0.26.6"
 tracing-test = { version = "0.2.6", features = ["no-env-filter"] }
 wiremock = "0.6.5"
 
-[lints.rust]
-unsafe_code = "forbid"
-
 [lints.clippy]
 pedantic = "warn"
+
+[lints.rust]
+unsafe_code = "forbid"

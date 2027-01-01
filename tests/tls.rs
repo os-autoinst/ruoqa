@@ -20,8 +20,15 @@ use ruoqa::{ClientBuilder, Error};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
-use tokio_rustls::rustls::ServerConfig;
+use tokio_rustls::rustls::crypto::aws_lc_rs;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use tokio_rustls::rustls::{ConfigBuilder, ServerConfig, WantsVerifier};
+
+fn server_config_builder() -> ConfigBuilder<ServerConfig, WantsVerifier> {
+    ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+}
 
 /// A self-signed CA usable to sign leaf certificates.
 fn make_ca() -> CertifiedIssuer<'static, KeyPair> {
@@ -44,7 +51,7 @@ fn make_leaf(ca: &CertifiedIssuer<'static, KeyPair>) -> (CertificateDer<'static>
 /// response, enough for `Client::request` to complete a full round trip.
 async fn spawn_tls_server(cert: CertificateDer<'static>, key: KeyPair) -> SocketAddr {
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-    let config = ServerConfig::builder()
+    let config = server_config_builder()
         .with_no_client_auth()
         .with_single_cert(vec![cert], key_der)
         .unwrap();
@@ -91,7 +98,7 @@ async fn spawn_h2_tls_server(
     refuse_first: usize,
 ) -> (SocketAddr, Arc<AtomicUsize>) {
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-    let mut config = ServerConfig::builder()
+    let mut config = server_config_builder()
         .with_no_client_auth()
         .with_single_cert(vec![cert], key_der)
         .unwrap();
